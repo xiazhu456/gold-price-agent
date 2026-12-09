@@ -30,3 +30,7 @@ NOTIFY_ON_STALENESS_CHANGE = False
 
 # 日志级别：DEBUG / INFO / WARNING / ERROR。
 LOG_LEVEL = "INFO"
+
+# 网页看板服务（server.py）。
+WEB_HOST = "127.0.0.1"  # 只监听本机回环地址，不对外网暴露
+WEB_PORT = 8000

@@ -1,0 +1,589 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>建行积存金金价监控</title>
+<style>
+  :root {
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  .viz-root {
+    color-scheme: light;
+    --surface-1:      #ffffff;
+    --page:           #f9f9f9;
+    --text-primary:   #191919;
+    --text-secondary: #666666;
+    --series-1:       #257de0;
+    --grid:           #e7e7e7;
+    --axis:           #c2c2c2;
+    --good:           #0aac23;
+    --serious:        #f18a59;
+    --border:         rgba(11,11,11,0.10);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) .viz-root {
+      color-scheme: dark;
+      --surface-1:      #191919;
+      --page:           #0b0b0b;
+      --text-primary:   #efefef;
+      --text-secondary: #9c9c9c;
+      --series-1:       #338ced;
+      --grid:           #303030;
+      --axis:           #474747;
+      --good:           #0aac23;
+      --serious:        #f18a59;
+      --border:         rgba(255,255,255,0.10);
+    }
+  }
+  :root[data-theme="dark"] .viz-root {
+    color-scheme: dark;
+    --surface-1:      #191919;
+    --page:           #0b0b0b;
+    --text-primary:   #efefef;
+    --text-secondary: #9c9c9c;
+    --series-1:       #338ced;
+    --grid:           #303030;
+    --axis:           #474747;
+    --good:           #0aac23;
+    --serious:        #f18a59;
+    --border:         rgba(255,255,255,0.10);
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--page);
+    color: var(--text-primary);
+    padding: 24px;
+    max-width: 1000px;
+    margin: 0 auto;
+  }
+  h1 {
+    font-size: 20px;
+    font-weight: 600;
+    margin: 0;
+  }
+  .subtitle {
+    color: var(--text-secondary);
+    font-size: 13px;
+    margin: 4px 0 0;
+  }
+
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+    margin-bottom: 20px;
+  }
+  .controls {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  button {
+    font-family: inherit;
+    font-size: 14px;
+    padding: 8px 16px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    cursor: pointer;
+    background: var(--surface-1);
+    color: var(--text-primary);
+  }
+  button:hover { opacity: 0.9; }
+  button:disabled { opacity: 0.4; cursor: not-allowed; }
+  #btn-start {
+    background: var(--series-1);
+    border-color: var(--series-1);
+    color: #ffffff;
+  }
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    color: var(--text-secondary);
+    padding: 6px 10px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+  }
+  .badge .dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--text-secondary);
+  }
+  .badge.running .dot { background: var(--good); }
+  .badge.running { color: var(--text-primary); }
+
+  .stat-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+  .stat {
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 16px;
+  }
+  .stat-label {
+    font-size: 12px;
+    color: var(--text-secondary);
+  }
+  .stat-value {
+    font-size: 32px;
+    font-weight: 600;
+    margin: 8px 0 2px;
+    line-height: 1.1;
+  }
+  .stat-value.hero { font-size: 44px; }
+  .stat-sub {
+    font-size: 12px;
+    color: var(--text-secondary);
+  }
+
+  .card {
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 16px;
+    margin-bottom: 16px;
+  }
+  .card-title {
+    font-size: 14px;
+    font-weight: 600;
+    margin-bottom: 12px;
+  }
+
+  .chart-wrap {
+    position: relative;
+    width: 100%;
+    height: 340px;
+  }
+  #chart { display: block; }
+  .tooltip {
+    position: absolute;
+    pointer-events: none;
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 8px 10px;
+    font-size: 13px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.12);
+    z-index: 2;
+  }
+  .tooltip .tt-value {
+    display: block;
+    font-size: 15px;
+    font-weight: 600;
+  }
+  .tooltip .tt-time {
+    display: block;
+    color: var(--text-secondary);
+    font-size: 12px;
+    margin-top: 2px;
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+  }
+  th, td {
+    text-align: left;
+    padding: 7px 10px;
+    border-bottom: 1px solid var(--grid);
+  }
+  th {
+    color: var(--text-secondary);
+    font-weight: 500;
+    font-size: 12px;
+  }
+  td.price { font-variant-numeric: tabular-nums; }
+  .muted { color: var(--text-secondary); }
+</style>
+</head>
+<body class="viz-root">
+  <header>
+    <div>
+      <h1>建行积存金金价监控</h1>
+      <p class="subtitle">主动积存价（客户买入价）· 分钟级 · 元/克</p>
+    </div>
+    <div class="controls">
+      <button id="btn-start">启动监控</button>
+      <button id="btn-stop">停止监控</button>
+      <span class="badge" id="badge"><span class="dot"></span><span id="badge-text">—</span></span>
+    </div>
+  </header>
+
+  <section class="stat-row">
+    <div class="stat">
+      <div class="stat-label">当前主动积存价</div>
+      <div class="stat-value hero" id="price">—</div>
+      <div class="stat-sub" id="price-time">尚未取数</div>
+    </div>
+    <div class="stat">
+      <div class="stat-label">基准价</div>
+      <div class="stat-value" id="base">—</div>
+      <div class="stat-sub">元/克</div>
+    </div>
+    <div class="stat">
+      <div class="stat-label">偏离</div>
+      <div class="stat-value" id="deviation">—</div>
+      <div class="stat-sub" id="deviation-sub">元/克</div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-title">价格走势</div>
+    <div class="chart-wrap" id="chart-wrap">
+      <canvas id="chart"></canvas>
+      <div class="tooltip" id="tooltip" hidden></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-title">最近记录</div>
+    <table>
+      <thead>
+        <tr><th>报价时间</th><th style="text-align:right">主动积存价（元/克）</th></tr>
+      </thead>
+      <tbody id="history-body">
+        <tr><td colspan="2" class="muted">暂无数据</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  var chart = $("chart");
+  var ctx = chart.getContext("2d");
+  var wrap = $("chart-wrap");
+  var tooltip = $("tooltip");
+
+  var status = null;       // 最近一次 /api/status
+  var history = [];        // [{t, price}]
+  var plotPoints = [];     // 图表内每个数据点的 CSS 像素坐标
+
+  // ---------- 格式化 ----------
+  function fmtPrice(v) {
+    return (v === null || v === undefined) ? "—" : Number(v).toFixed(2);
+  }
+  function fmtSigned(v) {
+    if (v === null || v === undefined) return "—";
+    var s = v >= 0 ? "+" : "";
+    return s + Number(v).toFixed(2);
+  }
+  function fmtTimeISO(iso) {
+    if (!iso) return "—";
+    var d = new Date(iso);
+    if (isNaN(d)) return iso;
+    function p(n) { return (n < 10 ? "0" : "") + n; }
+    return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) +
+           " " + p(d.getHours()) + ":" + p(d.getMinutes()) + ":" + p(d.getSeconds());
+  }
+  function fmtX(iso, multiDay) {
+    var d = new Date(iso);
+    if (isNaN(d)) return "";
+    function p(n) { return (n < 10 ? "0" : "") + n; }
+    var hm = p(d.getHours()) + ":" + p(d.getMinutes());
+    return multiDay ? (p(d.getMonth() + 1) + "-" + p(d.getDate()) + " " + hm) : hm;
+  }
+
+  // ---------- 数据加载 ----------
+  function refresh() {
+    fetch("/api/status").then(function (r) { return r.json(); }).then(function (s) {
+      status = s;
+      renderStatus(s);
+    }).catch(function () {});
+    fetch("/api/history").then(function (r) { return r.json(); }).then(function (h) {
+      history = Array.isArray(h) ? h : [];
+      renderTable();
+      drawChart();
+    }).catch(function () {});
+  }
+
+  function renderStatus(s) {
+    $("price").textContent = s.price != null ? fmtPrice(s.price) : "—";
+    $("price-time").textContent = s.source_time ? ("数据时间 " + fmtTimeISO(s.source_time)) : "尚未取数";
+    $("base").textContent = s.base_price != null ? fmtPrice(s.base_price) : "—";
+    $("deviation").textContent = s.deviation != null ? fmtSigned(s.deviation) : "—";
+    var devSub = $("deviation-sub");
+    if (s.deviation != null) {
+      devSub.textContent = "阈值 " + (s.threshold != null ? "+" + fmtPrice(s.threshold) : "—");
+    } else {
+      devSub.textContent = "元/克";
+    }
+
+    var badge = $("badge");
+    var badgeText = $("badge-text");
+    if (s.running) {
+      badge.className = "badge running";
+      badgeText.textContent = "监控运行中";
+      $("btn-start").disabled = true;
+      $("btn-stop").disabled = false;
+    } else {
+      badge.className = "badge";
+      badgeText.textContent = "已停止";
+      $("btn-start").disabled = false;
+      $("btn-stop").disabled = true;
+    }
+
+    if (s.stale === true && s.price != null) {
+      $("price-time").textContent = "数据不新鲜（可能非交易时段）";
+    }
+  }
+
+  function renderTable() {
+    var body = $("history-body");
+    body.textContent = "";
+    var rows = history.slice(-20).reverse();
+    if (rows.length === 0) {
+      var tr = document.createElement("tr");
+      var td = document.createElement("td");
+      td.colSpan = 2;
+      td.className = "muted";
+      td.textContent = "暂无数据，点击「启动监控」开始取数";
+      tr.appendChild(td);
+      body.appendChild(tr);
+      return;
+    }
+    rows.forEach(function (h) {
+      var tr = document.createElement("tr");
+      var td1 = document.createElement("td");
+      td1.className = "muted";
+      td1.textContent = fmtTimeISO(h.t);
+      var td2 = document.createElement("td");
+      td2.className = "price";
+      td2.style.textAlign = "right";
+      td2.textContent = fmtPrice(h.price);
+      tr.appendChild(td1);
+      tr.appendChild(td2);
+      body.appendChild(tr);
+    });
+  }
+
+  // ---------- 图表 ----------
+  var CHART_H = 340;
+  function resizeChart() {
+    var dpr = window.devicePixelRatio || 1;
+    var cssW = wrap.clientWidth || 600;
+    chart.style.width = cssW + "px";
+    chart.style.height = CHART_H + "px";
+    chart.width = Math.round(cssW * dpr);
+    chart.height = Math.round(CHART_H * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    return cssW;
+  }
+
+  function cssColor(name) {
+    return getComputedStyle(document.body).getPropertyValue(name).trim();
+  }
+
+  function niceTicks(min, max, count) {
+    var span = max - min;
+    if (span <= 0) span = 1;
+    var step0 = span / count;
+    var mag = Math.pow(10, Math.floor(Math.log(step0) / Math.LN10));
+    var norm = step0 / mag;
+    var step = (norm < 1.5 ? 1 : norm < 3 ? 2 : norm < 7 ? 5 : 10) * mag;
+    var lo = Math.floor(min / step) * step;
+    var hi = Math.ceil(max / step) * step;
+    var values = [];
+    for (var v = lo; v <= hi + step / 2; v += step) values.push(Math.round(v * 100) / 100);
+    return { min: lo, max: hi, values: values };
+  }
+  function fmtTick(v) {
+    return String(+v.toFixed(2));
+  }
+
+  function drawChart(hover) {
+    var cssW = resizeChart();
+    var padL = 56, padR = 20, padT = 16, padB = 32;
+    var plotW = cssW - padL - padR;
+    var plotH = CHART_H - padT - padB;
+
+    ctx.clearRect(0, 0, cssW, CHART_H);
+
+    var series = cssColor("--series-1");
+    var grid = cssColor("--grid");
+    var axis = cssColor("--axis");
+    var text1 = cssColor("--text-primary");
+    var text2 = cssColor("--text-secondary");
+    var surface = cssColor("--surface-1");
+
+    var points = history.map(function (h) {
+      return { t: new Date(h.t), price: Number(h.price) };
+    }).filter(function (p) { return !isNaN(p.price) && !isNaN(p.t); });
+
+    if (points.length === 0) {
+      ctx.fillStyle = text2;
+      ctx.font = "14px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("暂无数据，点击「启动监控」开始取数", cssW / 2, CHART_H / 2);
+      plotPoints = [];
+      return;
+    }
+
+    var prices = points.map(function (p) { return p.price; });
+    var rawMin = Math.min.apply(null, prices);
+    var rawMax = Math.max.apply(null, prices);
+    if (rawMin === rawMax) { rawMin -= 0.5; rawMax += 0.5; }
+    var pad = (rawMax - rawMin) * 0.1;
+    var yMin = rawMin - pad;
+    var yMax = rawMax + pad;
+    var ticks = niceTicks(yMin, yMax, 5);
+
+    function xAt(i) {
+      return points.length === 1 ? padL + plotW / 2 : padL + plotW * i / (points.length - 1);
+    }
+    function yAt(price) {
+      return padT + plotH * (1 - (price - ticks.min) / (ticks.max - ticks.min));
+    }
+
+    // 网格线 + Y 轴刻度
+    ctx.font = "11px system-ui, sans-serif";
+    ctx.textAlign = "right";
+    ctx.textBaseline = "middle";
+    ticks.values.forEach(function (tv) {
+      var yy = yAt(tv);
+      ctx.strokeStyle = grid;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(padL, yy);
+      ctx.lineTo(cssW - padR, yy);
+      ctx.stroke();
+      ctx.fillStyle = text2;
+      ctx.fillText(fmtTick(tv), padL - 8, yy);
+    });
+
+    // X 轴基线
+    ctx.strokeStyle = axis;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(padL, padT + plotH);
+    ctx.lineTo(cssW - padR, padT + plotH);
+    ctx.stroke();
+
+    // X 轴时间刻度
+    var multiDay = (points[points.length - 1].t - points[0].t) > 86400000;
+    var n = Math.min(5, points.length);
+    ctx.textAlign = "center";
+    ctx.textBaseline = "top";
+    for (var k = 0; k < n; k++) {
+      var idx = Math.round(k * (points.length - 1) / Math.max(1, n - 1));
+      var xx = xAt(idx);
+      ctx.fillStyle = text2;
+      ctx.fillText(fmtX(points[idx].t.toISOString(), multiDay), xx, padT + plotH + 8);
+    }
+
+    // 折线
+    ctx.strokeStyle = series;
+    ctx.lineWidth = 2;
+    ctx.lineJoin = "round";
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    points.forEach(function (p, i) {
+      var px = xAt(i), py = yAt(p.price);
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    });
+    ctx.stroke();
+
+    // 记录数据点坐标（供 hover）
+    plotPoints = points.map(function (p, i) {
+      return { x: xAt(i), y: yAt(p.price), t: p.t, price: p.price };
+    });
+
+    // 末点圆点 + surface ring + 末端标签
+    var last = plotPoints[plotPoints.length - 1];
+    ctx.beginPath();
+    ctx.arc(last.x, last.y, 8, 0, Math.PI * 2);
+    ctx.fillStyle = series;
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(last.x, last.y, 8, 0, Math.PI * 2);
+    ctx.strokeStyle = surface;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    ctx.fillStyle = text1;
+    ctx.font = "12px system-ui, sans-serif";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText(fmtPrice(last.price), last.x + 12, last.y);
+
+    // crosshair（hover 时）
+    if (hover) {
+      ctx.strokeStyle = text2;
+      ctx.lineWidth = 1;
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath();
+      ctx.moveTo(hover.x, padT);
+      ctx.lineTo(hover.x, padT + plotH);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.arc(hover.x, hover.y, 4, 0, Math.PI * 2);
+      ctx.fillStyle = series;
+      ctx.fill();
+    }
+  }
+
+  // ---------- hover 交互 ----------
+  chart.addEventListener("mousemove", function (e) {
+    if (plotPoints.length === 0) return;
+    var rect = chart.getBoundingClientRect();
+    var mx = e.clientX - rect.left;
+    var nearest = plotPoints[0], best = Infinity;
+    for (var i = 0; i < plotPoints.length; i++) {
+      var d = Math.abs(plotPoints[i].x - mx);
+      if (d < best) { best = d; nearest = plotPoints[i]; }
+    }
+    drawChart(nearest);
+
+    tooltip.hidden = false;
+    tooltip.textContent = "";
+    var val = document.createElement("strong");
+    val.className = "tt-value";
+    val.textContent = fmtPrice(nearest.price) + " 元/克";
+    var time = document.createElement("div");
+    time.className = "tt-time";
+    time.textContent = fmtTimeISO(nearest.t.toISOString());
+    tooltip.appendChild(val);
+    tooltip.appendChild(time);
+
+    var tipW = tooltip.offsetWidth || 140;
+    var left = nearest.x + 14;
+    if (left + tipW > rect.width - 8) left = nearest.x - tipW - 14;
+    tooltip.style.left = left + "px";
+    tooltip.style.top = Math.max(8, nearest.y - 20) + "px";
+  });
+  chart.addEventListener("mouseleave", function () {
+    tooltip.hidden = true;
+    drawChart();
+  });
+  window.addEventListener("resize", function () { drawChart(); });
+
+  // ---------- 启停 ----------
+  $("btn-start").addEventListener("click", function () {
+    fetch("/api/start", { method: "POST" }).then(function (r) { return r.json(); })
+      .then(refresh).catch(function () {});
+  });
+  $("btn-stop").addEventListener("click", function () {
+    fetch("/api/stop", { method: "POST" }).then(function (r) { return r.json(); })
+      .then(refresh).catch(function () {});
+  });
+
+  // ---------- 启动 ----------
+  refresh();
+  setInterval(refresh, 5000);
+})();
+</script>
+</body>
+</html>

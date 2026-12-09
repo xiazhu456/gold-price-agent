@@ -56,6 +56,10 @@ class Monitor:
         self.gate = AlertGate(config.TRIGGER_THRESHOLD, config.COOLDOWN_SECONDS)
         self.base_price = None
         self._was_stale = None  # None=刚启动未知, True=不新鲜, False=新鲜
+        # 供网页看板读取的最新状态（只在取到报价后更新）。
+        self.last_quote = None       # 最近一次成功取到的 Quote
+        self.last_deviation = None   # 最近一次偏离（元/克）
+        self.last_stale = None       # 最近一次是否「不新鲜」
 
     def tick(self):
         """单轮：取数 -> 判新鲜 -> 设基准 -> 判报警 -> 通知。"""
@@ -64,9 +68,12 @@ class Monitor:
             logger.info("本轮取数失败，跳过")
             return
 
+        self.last_quote = quote
+
         now = datetime.now()
         age_seconds = (now - quote.source_time).total_seconds()
         stale = age_seconds > config.MAX_STALE_SECONDS
+        self.last_stale = stale
 
         if stale:
             self._on_stale(quote, age_seconds)
@@ -84,6 +91,7 @@ class Monitor:
         # 基准价管理：第一条新鲜价作为 base_price
         if self.base_price is None:
             self.base_price = quote.price
+            self.last_deviation = Decimal("0.00")
             logger.info(
                 "基准价已建立：base_price=%s 元/克（主动积存价 %s，源时间 %s）",
                 fmt_price(self.base_price), fmt_price(quote.price), quote.source_time,
@@ -91,6 +99,7 @@ class Monitor:
             return
 
         deviation = quote.price - self.base_price
+        self.last_deviation = deviation
         logger.info(
             "主动积存价 %s 元/克；源时间 %s；偏离 %s 元/克",
             fmt_price(quote.price), quote.source_time, fmt_signed(deviation),

@@ -5,3 +5,4 @@ __pycache__/
 monitor_run.log
 .venv/
 venv/
+price_history.json

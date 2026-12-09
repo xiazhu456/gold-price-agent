@@ -1,6 +1,7 @@
-# 建行积存金分钟级金价监控报警 Agent（最小可运行版）
+# 建行积存金金价监控 Agent（网页看板 + 报警）
 
-监控建行积存金「主动积存价」（客户主动买入价，人民币元/克），每 60 秒轮询一次，
+监控建行积存金「主动积存价」（客户主动买入价，人民币元/克），每 60 秒轮询一次。
+带一个本地网页看板（显示当前价 / 基准价 / 偏离 + 历史走势图 + 启动/停止开关），
 偏离基准价达到阈值且满足冷却窗口时，发系统桌面通知 + 提示音。
 
 > 完整设计说明、架构与路线图见 [PRODUCT_REPORT.md](PRODUCT_REPORT.md)。
@@ -8,11 +9,14 @@
 ## 目录结构
 
 ```
-config.py      全局配置（轮询间隔、阈值、冷却、新鲜度窗口、日志级别）
+config.py      全局配置（轮询间隔、阈值、冷却、新鲜度窗口、日志级别、看板端口）
 ccb_source.py  建行积存金取数（主动积存价 + 源时间戳）
 alert.py       报警判定（纯冷却窗口，无状态机）
 notifier.py    通知抽象 + 系统通知实现 + 声音 + dispatch
-monitor.py     APScheduler 主循环、基准价管理、新鲜度判断
+monitor.py     取数 + 基准价管理 + 新鲜度判断 + 报警（单轮 tick）
+service.py     监控服务封装：启停 + 价格历史持久化
+server.py      本地网页看板 HTTP 服务 + 启停 API
+public/        看板前端（index.html，内联 CSS/JS，无外部依赖）
 probe_ccb.py   独立探测脚本（打印完整响应，确认字段路径）
 requirements.txt
 ```
@@ -23,13 +27,25 @@ requirements.txt
 pip install -r requirements.txt
 ```
 
-## 运行
+## 运行（网页看板，推荐）
+
+```bash
+python server.py
+```
+
+然后用浏览器打开 **http://127.0.0.1:8000**：
+
+- 页面顶部有 **「启动监控」/「停止监控」** 开关；
+- 启动后显示当前主动积存价、基准价、偏离，以及价格历史走势图；
+- 关闭页面不会停止监控，点击「停止监控」或退出 `server.py`（`Ctrl+C`）才停。
+
+## 运行（纯命令行，无界面）
 
 ```bash
 # 先探测一次接口，确认能取到主动积存价与源时间戳
 python probe_ccb.py
 
-# 启动监控（首次运行前请到 系统设置→通知 给终端/IDE 开启通知权限）
+# 后台监控（首次运行前请到 系统设置→通知 给终端/IDE 开启通知权限）
 python monitor.py
 ```
 
@@ -48,6 +64,8 @@ python monitor.py
 | `HTTP_TIMEOUT` | 15 | 请求超时（秒） |
 | `NOTIFY_ON_STALENESS_CHANGE` | `False` | 新鲜度变化是否发通知 |
 | `LOG_LEVEL` | `"INFO"` | 日志级别 |
+| `WEB_HOST` | `"127.0.0.1"` | 看板监听地址（仅本机） |
+| `WEB_PORT` | `8000` | 看板端口 |
 
 ## 已知限制
 
